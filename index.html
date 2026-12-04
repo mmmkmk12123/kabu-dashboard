@@ -80,6 +80,61 @@
   }
   .empty { color: var(--muted); text-align: center; padding: 22px; font-size: 13px; }
   canvas { max-width: 100%; }
+  /* ---- 月利・年間運用利回りの試算 ---- */
+  .cap { color: var(--muted); font-size: 11px; line-height: 1.6; margin-top: 9px; }
+  .panel h2.subh { margin-top: 18px; }
+  .totrow td { border-top: 2px solid var(--baseline); font-weight: 650; }
+  /* 金額・%の列は折り返させない（スマホ幅で「+11,854 / 円」と割れるのを防ぐ）。
+     1列目だけは年月ラベルと注記が入るので折り返しを許す */
+  #monthsTbl th:not(:first-child), #monthsTbl td:not(:first-child),
+  #yMonthsTbl th:not(:first-child), #yMonthsTbl td:not(:first-child) { white-space: nowrap; }
+  /* 月利の推移：旧ロジック期（低位株）と現行ロジック期の境界を見分けられるようにする */
+  .oldrow td { background: rgba(137,135,129,0.13); }
+  .divrow td { background: var(--grid); color: var(--ink-2); font-size: 11px;
+               line-height: 1.5; text-align: left; padding: 7px 8px; }
+  .subrow td { border-top: 1px solid var(--baseline); font-weight: 650; }
+  .currow td { background: rgba(27,175,122,0.08); }
+  /* 年利の数字と95%信頼区間は同じ字の大きさ・太さで並べる（区間を「おまけ」にしない） */
+  .ycard { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .ylabel { font-size: 12px; font-weight: 650; color: var(--ink-2); margin-bottom: 7px; }
+  .ylabel span { display: block; font-weight: 400; color: var(--muted); font-size: 11px; }
+  .yrow { display: flex; align-items: baseline; justify-content: space-between;
+          gap: 8px; margin: 5px 0; }
+  .yrow .ykey { flex: 1 1 auto; font-size: 11px; color: var(--muted); }
+  /* 1つ目の b だけが見出し行。中の b は行内の強調なので block にしない */
+  .yrow .ykey b:first-child { display: block; font-weight: 650;
+                              color: var(--ink-2); font-size: 12px; }
+  .yrow .ykey b { color: var(--ink-2); }
+  .yrow .ybig { flex: 0 0 auto; font-size: 26px; font-weight: 650;
+                font-variant-numeric: tabular-nums;
+                letter-spacing: -.01em; white-space: nowrap; }
+  .ybar { position: relative; height: 16px; background: var(--grid); margin: 14px 0 3px; }
+  /* 予測区間（1年回した結果の幅）を薄く広く、信頼区間（期待値の幅）を濃く重ねて描く。
+     0%より左＝マイナス域は赤系にして「マイナスもありうる」が色でも伝わるようにする */
+  .ybar .pi     { position: absolute; top: 0; bottom: 0; background: var(--s2); opacity: .22; }
+  .ybar .pi.neg { background: var(--bad); }
+  .ybar .ci     { position: absolute; top: 3px; bottom: 3px; background: var(--s2); opacity: .75; }
+  .ybar .ci.neg { background: var(--bad); }
+  .ybar .zero { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink-2); }
+  .ybar .pt   { position: absolute; top: -5px; bottom: -5px; width: 4px; background: var(--ink); }
+  .yscale { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
+  .ycaution { font-size: 12px; line-height: 1.6; color: var(--bad); background: var(--warn-bg);
+              border: 1px solid var(--bad); border-radius: 8px;
+              padding: 8px 10px; margin-bottom: 11px; }
+  .ynote { color: var(--muted); font-size: 11px; line-height: 1.6;
+           margin: 13px 0 0; padding-left: 1.2em; }
+  .ynote li { margin-top: 3px; }
+  .ym-mini { display: none; }
+  @media (max-width: 560px) {   /* スマホ幅: 月利列を足しても表が横にはみ出さないようにする */
+    .ym-full { display: none; }
+    .ym-mini { display: inline; }
+    #monthsTbl, #yMonthsTbl { font-size: 12px; }
+    #monthsTbl th, #monthsTbl td, #yMonthsTbl th, #yMonthsTbl td { padding: 7px 3px; }
+    /* 区間のラベルが長いので、スマホ幅ではラベルと数字を2行に分ける（横あふれ防止） */
+    .yrow { display: block; }
+    .yrow .ykey { display: block; }
+    .yrow .ybig { display: block; text-align: right; font-size: 20px; }
+  }
 </style>
 </head>
 <body>
@@ -112,7 +167,7 @@
     <div class="tile"><div class="label">勝率（v2通算）</div>
       <div class="val" id="tWr">—</div><div class="sub2" id="tTrades"></div></div>
     <div class="tile"><div class="label">1日平均（コスト込み）</div>
-      <div class="val" id="tAvg">—</div><div class="sub2">検証時想定 +451〜529円/日</div></div>
+      <div class="val" id="tAvg">—</div><div class="sub2" id="tAvgSub"></div></div>
   </div>
 
   <div class="panel"><h2>保有中ポジション <span class="note" id="posUpd"></span></h2>
@@ -122,9 +177,61 @@
   </div>
 
   <div class="panel"><h2>月ごとの成績 <span class="note">v2稼働日から</span></h2>
-    <table id="monthsTbl"><thead><tr><th>年月</th><th>取引</th><th>勝率</th><th>コストなし</th><th>コスト込み</th></tr></thead>
+    <table id="monthsTbl"><thead><tr><th>年月</th><th>取引</th><th>勝率</th><th>コストなし</th><th>コスト込み</th><th>月利</th></tr></thead>
     <tbody id="monthsRows"></tbody></table>
     <div class="empty" id="monthsEmpty" style="display:none">記録がまだありません</div>
+    <div class="cap">月利 = その月のコスト込み損益 ÷ <b>運用資金150,000円</b>。
+      この表は v2稼働日（2026-07-20）以降＝<b>すべて現行ロジック期</b>の取引で、
+      2026年7月は 7/27〜 の分しか含まない。
+      旧ロジック期を含む全期間（2026-06〜）の月利は、下の「年間運用利回りの試算」を参照。</div>
+  </div>
+
+  <div class="panel"><h2>年間運用利回りの試算
+      <span class="note">現行ロジック期（2026-07-27〜）· 単利 · 分母は運用資金150,000円</span></h2>
+    <div class="ycaution" id="yCaution"></div>
+    <div class="ycard">
+      <div class="ylabel">現行ロジック期ベース<span id="yCurMeta">—</span></div>
+      <div class="yrow"><span class="ykey"><b>年利（単利）</b>この記録どおりなら</span>
+        <span class="ybig" id="yCurRate">—</span></div>
+      <div class="yrow"><span class="ykey"><b>95%信頼区間</b>年利の<b>期待値</b>が入る幅</span>
+        <span class="ybig" id="yCurCi">—</span></div>
+      <div class="yrow"><span class="ykey"><b>95%予測区間</b>実際に<b>1年回した結果</b>の幅</span>
+        <span class="ybig" id="yCurPi">—</span></div>
+      <div class="ybar" id="yCurBar"></div>
+      <div class="yscale"><span id="yCurLo"></span><span id="yCurHi"></span></div>
+      <div class="cap" id="yCurSub"></div>
+      <div class="cap">薄い帯＝95%予測区間 / 濃い帯＝95%信頼区間 / 細い縦線＝0% / 太い縦線＝試算した年利。
+        赤く塗られた部分がマイナス域。<b>下振れは信頼区間の下限ではなく、予測区間の下限で見ること。</b></div>
+    </div>
+
+    <h2 class="subh">月利の推移 <span class="note">全期間 2026-06〜（旧ロジック期を含む）</span></h2>
+    <table id="yMonthsTbl"><thead><tr><th>年月</th><th>取引</th><th>コスト込み</th><th>月利</th></tr></thead>
+    <tbody id="yMonthsRows"></tbody></table>
+    <div class="cap" id="yRegimeCap"></div>
+
+    <ul class="ynote">
+      <li>分母は<b>運用資金150,000円</b>（取引システムの運用資金）。
+        月利 = その月のコスト込み損益 ÷ 150,000円</li>
+      <li>年利は<b>単利</b>で計算している。利益を再投入して資金を増やす前提ではない
+        （1回の建玉は固定額で、資金に連動して増えない設計のため）。
+        年利 = 1営業日あたり損益 × <span id="nYearBiz">—</span>営業日 ÷ 150,000円</li>
+      <li><b>ペーパートレードの記録であり、実際の約定ではない。</b>
+        注文は出しておらず、約定したものとみなして記録した損益</li>
+      <li id="nSlip"><b>想定スリッページ0。</b></li>
+      <li>95%<b>信頼区間</b>は、1取引あたりコスト込み損益の平均の標準誤差 SE から
+        （平均 ± <span id="nCrit">—</span> × SE）× 年間取引数見込み ÷ 150,000円 で求めたもの。
+        係数は正規近似の1.96ではなく<b>t分布（自由度 = 取引数−1）</b>を使っている
+        （取引数が少ないときに1.96では区間が狭く出すぎるため）。
+        <b>これは「年利の期待値」が入る幅であって、1年を1回やった結果の幅ではない。</b>
+        95%<b>予測区間</b>は、そこに1年内のばらつき（1取引の標準偏差 × √年間取引数）を
+        合成して求めた「実際に1年回したときの結果」の幅。<b>下振れはこちらで見ること。</b>
+        年間取引数見込み = 取引数 ÷ 稼働営業日 × <span id="nYearBiz2">—</span>（実績の取引頻度を固定して扱っている）。
+        どちらも<b>相場環境の変化は織り込んでいない</b>ので、実際の幅はこれより広くなりうる</li>
+      <li>稼働営業日は<b>期間の暦の営業日数</b>（現行ロジック期の開始日から、日次サマリーが
+        書かれているべき最新営業日まで。土日・祝日・年末年始を除く）。
+        <b>取引のなかった営業日も、システムが止まっていた営業日も分母に数えている。</b>
+        <span id="nBizSrc"></span></li>
+    </ul>
   </div>
 
   <div class="panel"><h2>月ごとの収支 <span class="note">コストなし / コスト込み</span></h2>
@@ -150,9 +257,19 @@
 
 <script>
 const V2_START = '2026-07-20';           // v2エンジン稼働日。これ以前はv1アーカイブへ
+// 月利・年利の分母。取引システムの運用資金（TOTAL_CAPITAL_YEN）と同じ値をここ1箇所に置く
+const CAPITAL_YEN = 150000;
+// 銘柄構成が変わった境界。〜07-16 は低位株（例 3664 を24円で1,300株）、
+// 07-27 以降は 1,100〜1,500円を100株固定。年間試算はこの現行ロジック期だけを使う
+const OLD_END       = '2026-07-16';
+const CURRENT_START = '2026-07-27';
+const YEAR_BIZ_FALLBACK = 245;           // 祝日表が無い年の概算値（年換算に使う営業日数）
+const Z95 = 1.96;                        // 95%両側（正規近似）
 function tick(p){ return p<=3000?1: p<=5000?5: 10; }
 const yen = n => (n>=0?'+':'') + Math.round(n).toLocaleString() + '円';
 const cls = n => n>=0?'pos':'neg';
+const pct = (n,d=2) => (n>=0?'+':'') + n.toFixed(d) + '%';
+const yenPct = (n,d=2) => pct(n/CAPITAL_YEN*100, d);   // 円 → 運用資金に対する%
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 
 // データソースの表示名。取引システム側 kabu_trader/live/journal.py の SOURCE_LABELS と揃える
@@ -309,19 +426,21 @@ async function load(){
   const res = await fetch('reports/trades.csv?t=' + Date.now());
   const text = await res.text();
   const lines = text.trim().split('\n'); lines.shift();
-  const rows = lines.filter(l=>l.trim()).map(l=>{
+  const allRows = lines.filter(l=>l.trim()).map(l=>{
     // 11列目 source は後から追加された列。10列のままのCSVでも壊れないよう undefined を許容する
     const [date,buy_time,sell_time,symbol,qty,entry,exit,pnl,reason,dry_run,source] = l.split(',');
     return {date,buy_time,sell_time,symbol,qty,entry,exit,pnl:+pnl,reason,
             source: srcKey(source)};
-  }).filter(r => r.date >= V2_START);      // ★v2のみ表示
+  });
+  // 画面の大半は ★v2のみ表示。年間利回りの試算だけは v1期を含む全期間（allRows）も使う
+  const rows = allRows.filter(r => r.date >= V2_START);
   document.getElementById('updated').textContent = new Date().toLocaleString('ja-JP');
 
   if(!rows.length){
     document.getElementById('empty').style.display='block';
     renderTodayTile([]);
     drawDaily([],[],[]); drawCum([],[],[]); drawMonth([],[],[]);
-    renderDays({}); renderMonths([],{});
+    renderDays({}); renderMonths([],{}); renderYield(allRows);
     return;
   }
   document.getElementById('empty').style.display='none';
@@ -339,9 +458,13 @@ async function load(){
 
   const byMonth={};   // 年月キー(YYYY-MM)で集計
   rows.forEach(r=>{ const m=r.date.slice(0,7); const net=r.pnl-costOf(r);
-    byMonth[m]=byMonth[m]||{no:0,cost:0,n:0,win:0};
-    byMonth[m].no+=r.pnl; byMonth[m].cost+=net; byMonth[m].n++; if(net>0) byMonth[m].win++; });
+    byMonth[m]=byMonth[m]||{no:0,cost:0,n:0,win:0,min:r.date};
+    byMonth[m].no+=r.pnl; byMonth[m].cost+=net; byMonth[m].n++; if(net>0) byMonth[m].win++;
+    if(r.date < byMonth[m].min) byMonth[m].min = r.date; });
   const months=monthKeys(byMonth);
+  // V2_START より前の取引がある月＝この表では月の一部しか集計されていない月
+  const cutMonths = new Set();
+  allRows.forEach(r=>{ if(r.date < V2_START) cutMonths.add(r.date.slice(0,7)); });
 
   renderTodayTile(rows);
   set('tTotal',yen(total),cls(total));
@@ -349,13 +472,18 @@ async function load(){
   document.getElementById('tWr').textContent = `${Math.round(wins/rows.length*100)}%`;
   document.getElementById('tTrades').textContent = `${rows.length}取引 / ${days.length}営業日`;
   set('tAvg',yen(total/days.length),cls(total));
+  // 分母が「取引があった日」であることを明記する。
+  // 年間試算の「1営業日あたり」は分母が稼働営業日（無取引日を含む）で別物なので、取り違えを防ぐ
+  document.getElementById('tAvgSub').textContent =
+    `取引があった${days.length}日の平均`;
 
   let cNo=0,cCost=0; const sNo=[],sCost=[];
   days.forEach(d=>{ cNo+=byDay[d].no; cCost+=byDay[d].cost; sNo.push(cNo); sCost.push(cCost); });
   drawDaily(days, days.map(d=>byDay[d].no), days.map(d=>byDay[d].cost));
   drawCum(days, sNo, sCost);
   renderDays(byDay);
-  renderMonths(months, byMonth);
+  renderMonths(months, byMonth, cutMonths);
+  renderYield(allRows);
   drawMonth(months, months.map(m=>byMonth[m]?byMonth[m].no:0),
                     months.map(m=>byMonth[m]?byMonth[m].cost:0));
 
@@ -480,8 +608,13 @@ function monthKeys(byMonth){
   return out;
 }
 const ymLabel = m => `${m.slice(0,4)}年${+m.slice(5)}月`;
+// 表の年月セル。スマホ幅では「11月」と短く出して列が横にはみ出さないようにする
+const ymCell = m => `<span class="ym-full">${ymLabel(m)}</span>`
+  + `<span class="ym-mini">${+m.slice(5)}月</span>`;
 
-function renderMonths(months, byMonth){
+// cutMonths: v2フィルタ(V2_START)で月の一部が落ちている月。その行に「○/○〜のみ」と添え、
+// 下の「月利の推移」（全期間）の同じ月と値が違う理由が行だけで分かるようにする
+function renderMonths(months, byMonth, cutMonths){
   const tb=document.getElementById('monthsRows'); tb.innerHTML='';
   if(!months.length){
     document.getElementById('monthsEmpty').style.display='block';
@@ -493,16 +626,312 @@ function renderMonths(months, byMonth){
     const a=byMonth[m];
     const tr=document.createElement('tr');
     if(!a){   // その月は取引なし
-      tr.innerHTML = `<td>${ymLabel(m)}</td><td>0</td>
-        <td class="reason">—</td><td class="reason">—</td><td class="reason">—</td>`;
+      tr.innerHTML = `<td>${ymCell(m)}</td><td>0</td>
+        <td class="reason">—</td><td class="reason">—</td><td class="reason">—</td>
+        <td class="reason">—</td>`;
     } else {
-      tr.innerHTML = `<td>${ymLabel(m)}</td><td>${a.n}</td>
+      const partial = cutMonths && cutMonths.has(m) && a.min
+        ? `<div class="reason">${+a.min.slice(5,7)}/${+a.min.slice(8)}〜のみ</div>` : '';
+      tr.innerHTML = `<td>${ymCell(m)}${partial}</td><td>${a.n}</td>
         <td>${Math.round(a.win/a.n*100)}%</td>
         <td class="${cls(a.no)}">${yen(a.no)}</td>
-        <td class="${cls(a.cost)}">${yen(a.cost)}</td>`;
+        <td class="${cls(a.cost)}">${yen(a.cost)}</td>
+        <td class="${cls(a.cost)}">${yenPct(a.cost)}</td>`;
     }
     tb.appendChild(tr);
   });
+  // 合計行：通算の月利（＝通算のコスト込み損益 ÷ 運用資金）もここに出す。
+  // ただし%は「月あたり」ではなく期間の累計なので、セルに「期間計」と明記する
+  const sm = f => months.reduce((s,m)=> s + (byMonth[m] ? f(byMonth[m]) : 0), 0);
+  const tN = sm(a=>a.n), tWin = sm(a=>a.win), tNo = sm(a=>a.no), tCost = sm(a=>a.cost);
+  const tr=document.createElement('tr'); tr.className='totrow';
+  tr.innerHTML = `<td>通算（v2）<div class="reason">${V2_START}〜</div></td><td>${tN}</td>
+    <td>${tN ? Math.round(tWin/tN*100)+'%' : '—'}</td>
+    <td class="${cls(tNo)}">${yen(tNo)}</td>
+    <td class="${cls(tCost)}">${yen(tCost)}</td>
+    <td class="${cls(tCost)}">${yenPct(tCost)}<div class="reason">期間計</div></td>`;
+  tb.appendChild(tr);
+}
+
+// ---- 年間運用利回りの試算 ----
+// 月利 = その月のコスト込み損益 ÷ 運用資金。
+// 年利は**単利**で出す（1回の建玉は固定額で資金に連動して増えない設計のため、
+// 複利で出すと実態より大きく見える）。
+// 年換算は月数ではなく**営業日**で行う（7月は3営業日・12月は3営業日しかなく、
+// 月数で割ると端数の月に引きずられて過小評価になる）。
+// 区間は2種類を出す。混同すると下振れを小さく見誤るため、画面でも別物として並べる:
+//   95%信頼区間 = 「年利の**期待値**」が入る幅。(平均 ± 1.96×SE) × 年間取引数見込み
+//   95%予測区間 = 「実際に**1年回した結果**」の幅。上の不確かさに1年内のばらつき
+//                 （1取引の標準偏差 × √年間取引数）を合成したもの。下振れはこちらで見る
+// どちらも相場環境の変化は織り込まない。
+// from〜to を両端とも含む営業日数。既存の tradingDaysBetween は from を含まないため別に持つ
+function tradingDaysInclusive(fromYmd, toYmd){
+  const to = parseYmd(toYmd), x = parseYmd(fromYmd);
+  let n = 0;
+  for(let i=0;i<2000;i++){
+    if(x > to) break;
+    if(isTradingDay(x)) n++;
+    x.setDate(x.getDate()+1);
+  }
+  return n;
+}
+// 年間営業日数。固定値を置くとこのページの祝日表と食い違い、年利が過大に出るので実測する
+// （祝日表では 2026年=242日 / 2027年=244日）。
+// 表に無い年は概算値に落とし、exact:false を返す（注釈で「実測値」と言い切らないため）
+function bizDaysInYear(y){
+  if(!HOLIDAY_YEARS.has(y)) return {days: YEAR_BIZ_FALLBACK, exact: false, year: y};
+  return {days: tradingDaysInclusive(`${y}-01-01`, `${y}-12-31`), exact: true, year: y};
+}
+// 両側95%の臨界値。n が小さいと正規近似(1.96)は**過小**で区間が狭く出るため t を使う
+// （t(1)=12.706 は z の約6.5倍）。df<=30 は表、それ以上は Cornish-Fisher 展開で近似する
+// （df=74 で 1.99257、厳密値 1.99254 とほぼ一致。近似側がわずかに広く、狭くなる側には倒れない）
+const T95 = [12.706,4.303,3.182,2.776,2.571,2.447,2.365,2.306,2.262,2.228,
+             2.201,2.179,2.160,2.145,2.131,2.120,2.110,2.101,2.093,2.086,
+             2.080,2.074,2.069,2.064,2.060,2.056,2.052,2.048,2.045,2.042];
+function crit95(df){
+  if(df < 1) return null;
+  if(df <= T95.length) return T95[df-1];
+  const z = Z95;
+  return z + (z*z*z + z)/(4*df) + (5*Math.pow(z,5) + 16*z*z*z + 3*z)/(96*df*df);
+}
+// periodStart / periodEnd: 年換算の分母に使う期間。**取引があった日ではなく暦の営業日**で数える
+// （取引の無い営業日や停止日も分母に入れないと、止まるほど年利が過大に出る）
+function yieldStats(rows, periodStart, periodEnd){
+  if(rows.length < 1) return null;
+  const nets = rows.map(r=>r.pnl - costOf(r));
+  const n = nets.length;
+  const total = nets.reduce((s,v)=>s+v, 0);
+  const first = rows.reduce((m,r)=> r.date < m ? r.date : m, rows[0].date);
+  const last  = rows.reduce((m,r)=> r.date > m ? r.date : m, rows[0].date);
+  // 始端は期間の定義そのもの、終端は「記録があるべき最新営業日」。
+  // 取引が途切れても終端が進むので、止まっているあいだ年利は下がっていく（過大に固定されない）
+  const from = periodStart && periodStart < first ? periodStart : first;
+  const to   = periodEnd   && periodEnd   > last  ? periodEnd   : last;
+  const bdays = Math.max(tradingDaysInclusive(from, to), 1);   // 稼働営業日（暦ベース）
+  const yb = bizDaysInYear(+to.slice(0,4));
+  const yearBiz = yb.days;
+  const perDay = total / bdays;
+  const annual = perDay * yearBiz / CAPITAL_YEN * 100;
+  const tradesPerYear = n / bdays * yearBiz;                      // 年間取引数見込み
+  const mean = total / n;
+  // 損益分岐スリッページ（片側）。この母集団の建玉総額から出すので、母集団が変われば追随する。
+  // 追加コスト = 建玉総額 × 片側% × 2（買い・売りの両側に乗る）がちょうど損益を食い潰す点。
+  // **総損益が0以下なら「あと何ティック耐えられるか」という量自体が存在しない**ので null にする
+  //（符号を見ないと「約-0.10ティックより悪いと赤字」という事実と逆の文が出てしまう）
+  const notional = rows.reduce((s,r)=> s + (+r.entry)*(+r.qty), 0);
+  const shares   = rows.reduce((s,r)=> s + (+r.qty), 0);
+  const avgPrice = shares > 0 ? notional / shares : 0;   // **株数加重**平均（コストは株数に比例）
+  const tickPct  = avgPrice > 0 ? tick(avgPrice) / avgPrice * 100 : null;
+  const profitable = total > 0;
+  // 損益分岐は年利と同じ母集団・同じ n>=2 の条件で出す（n=1 の値を1件の運で出さない）
+  const beOk  = profitable && notional > 0 && tickPct && n >= 2;
+  const bePct  = beOk ? total / (2*notional) * 100 : null;
+  const beTick = beOk ? bePct / tickPct : null;
+  const crit = crit95(n - 1);
+  let lo = null, hi = null, pLo = null, pHi = null, se = null;
+  if(n >= 2){
+    const varU = nets.reduce((s,v)=>s+(v-mean)*(v-mean), 0) / (n-1);   // 不偏分散(n-1)
+    const sd = Math.sqrt(varU);
+    se = sd / Math.sqrt(n);                                            // 平均の標準誤差
+    lo = (mean - crit*se) * tradesPerYear / CAPITAL_YEN * 100;
+    hi = (mean + crit*se) * tradesPerYear / CAPITAL_YEN * 100;
+    // 予測区間: 期待値の不確かさ（SE×年間取引数）と1年内のばらつき（sd×√年間取引数）を合成
+    const expected = mean * tradesPerYear;
+    const sdYear = Math.sqrt(Math.pow(se*tradesPerYear, 2) + varU*tradesPerYear);
+    pLo = (expected - crit*sdYear) / CAPITAL_YEN * 100;
+    pHi = (expected + crit*sdYear) / CAPITAL_YEN * 100;
+  }
+  return {n, total, first, last, from, to, bdays, yearBiz, yearExact: yb.exact, yearOf: yb.year,
+          perDay, annual, tradesPerYear, mean, se, crit, profitable,
+          notional, shares, avgPrice, tickPct, bePct, beTick, lo, hi, pLo, pHi};
+}
+
+function renderYield(allRows){
+  // 年間試算は現行ロジック期（2026-07-27〜）だけで出す。
+  // 旧ロジック期（低位株）は銘柄構成が別物で、混ぜると現在の実力を表さない。
+  // 分母の終端は expectedLatestDate（= 日次サマリーが書かれているべき最新営業日）。
+  // 取引が無い日・停止日も営業日として分母に入る
+  const s = yieldStats(allRows.filter(r=>r.date >= CURRENT_START),
+                       CURRENT_START, expectedLatestDate(nowJst()));
+  fillYieldCard('yCur', s);
+  fillYieldNotes(s);
+  renderYieldMonths(allRows, s);
+}
+
+// 注釈のうち、母集団が変われば変わる値は固定文にせずここで差し込む
+// （母集団と注釈の食い違いが「安全余裕を実際より大きく見せる」事故につながるため）
+function fillYieldNotes(s){
+  const caution = document.getElementById('yCaution');
+  const slip = document.getElementById('nSlip');
+  const txt = (id, v) => { const e = document.getElementById(id); if(e) e.textContent = v; };
+  txt('nYearBiz',  s ? s.yearBiz : '—');
+  txt('nYearBiz2', s ? s.yearBiz : '—');
+  txt('nCrit', (s && s.crit) ? s.crit.toFixed(3) : '—');
+  const srcNote = s
+    ? (s.yearExact
+        ? `年間営業日 ${s.yearBiz}日 は、このページが持つ祝日表（${s.yearOf}年）から数えた実測値。`
+        : `<b>${s.yearOf}年の祝日表がこのページに無いため、年間営業日は概算の`
+          + `${s.yearBiz}日を使っている（実測値ではない）。</b>祝日表は2026〜2027年ぶんのみ。`)
+    : '';
+  if(!s){
+    slip.innerHTML = '<b>想定スリッページ0。</b>注文は滑らないものとして計算している';
+  } else if(!s.profitable){
+    // 総損益が0以下のときに「あと○ティック耐えられる」と書くと意味が反転する
+    slip.innerHTML = '<b>想定スリッページ0。</b>注文は滑らないものとして計算している。'
+      + `<b>この母集団はスリッページ0でもすでに赤字（${yen(s.total)}）</b>なので、`
+      + '「あと何ティック耐えられるか」という損益分岐は存在しない'
+      + '（実際の約定が滑れば、ここからさらに悪化する）';
+  } else if(s.beTick === null){
+    slip.innerHTML = '<b>想定スリッページ0。</b>注文は滑らないものとして計算している'
+      + '（損益分岐は取引2件未満では出さない）';
+  } else {
+    slip.innerHTML = '<b>想定スリッページ0。</b>実際の約定が片側で'
+      + `<b>約${s.beTick.toFixed(2)}ティック（${s.bePct.toFixed(4)}%）</b>より悪いと、`
+      + 'この成績は赤字に変わる（損益分岐 = コスト込み損益 ÷ 建玉総額 ÷ 2。'
+      + `この母集団の建玉総額 ${Math.round(s.notional).toLocaleString()}円 ·`
+      + ` 株数加重平均 ${Math.round(s.avgPrice).toLocaleString()}円 = 1ティック`
+      + `${s.tickPct.toFixed(4)}%）`;
+  }
+  const bizEl = document.getElementById('nBizSrc');
+  if(bizEl) bizEl.innerHTML = srcNote;
+  if(!s || s.pLo === null){
+    caution.style.display = 'none';
+    caution.textContent = '';
+    return;
+  }
+  caution.style.display = '';
+  caution.innerHTML = '標本が少なく、ばらつきが極端に大きい。'
+    + '<b>年利の数字と区間は同じ重みで見ること。</b>'
+    + (s.pLo < 0
+        ? '予測区間が0%をまたいでいる＝<b>1年回してもマイナスで終わる可能性が残っている</b>。'
+          + `下振れを見るなら信頼区間の下限ではなく、<b>予測区間の下限 ${pct(s.pLo,1)}</b> を見ること。`
+          + `ただし<b>${pct(s.pLo,1)} は「起こりうる最悪」ではない</b>`
+          + '（相場環境の変化・スリッページ・取引頻度のブレを含んでいないため、'
+          + 'これより悪くなることもある）。'
+        : '信頼区間は「年利の期待値」の幅、予測区間は「1年回した結果」の幅で、別物。');
+}
+
+function fillYieldCard(id, s){
+  const el = k => document.getElementById(id + k);
+  const blank = k => { el(k).textContent = '—'; el(k).className = 'ybig'; };
+  // n<2 では区間が出せない。年利だけを出すと「数字だけ巨大・幅なし」になり要求に反するので、
+  // 年利もまとめて「—」にする
+  if(!s || s.lo === null){
+    blank('Rate'); blank('Ci'); blank('Pi');
+    el('Meta').textContent = s ? `${s.from}〜${s.to} · ${s.n}取引（2取引未満のため試算しない）` : '';
+    el('Sub').textContent = '';
+    el('Bar').innerHTML = ''; el('Bar').style.display = 'none';
+    el('Lo').textContent = ''; el('Hi').textContent = '';
+    return;
+  }
+  el('Bar').style.display = '';
+  el('Rate').textContent = pct(s.annual, 1);
+  el('Rate').className = 'ybig ' + cls(s.annual);
+  el('Meta').textContent =
+    `${s.from}〜${s.to} · ${s.n}取引 / 暦の営業日${s.bdays}日（最新の取引は ${s.last}）`;
+  // 下限・上限それぞれを符号の色で出す。下限が赤いままなら「マイナスもありうる」が一目で分かる
+  const range = (a,b) => `<span class="${cls(a)}">${pct(a,1)}</span>`
+    + ` 〜 <span class="${cls(b)}">${pct(b,1)}</span>`;
+  el('Ci').innerHTML = range(s.lo, s.hi); el('Ci').className = 'ybig';
+  el('Pi').innerHTML = range(s.pLo, s.pHi); el('Pi').className = 'ybig';
+  // 目盛りは0%と両区間の端が必ず入る範囲にとる
+  let dMin = Math.min(0, s.pLo, s.lo, s.annual), dMax = Math.max(0, s.pHi, s.hi, s.annual);
+  const pad = Math.max((dMax - dMin) * 0.08, 1);
+  dMin -= pad; dMax += pad;
+  const at = v => (v - dMin) / (dMax - dMin) * 100;
+  const z = at(0);
+  // 帯は0%で切り、マイナス側を赤・プラス側を緑で塗る
+  const band = (cl, a, b) => {
+    const l = at(Math.max(a, dMin)), r = at(Math.min(b, dMax));
+    let h = '';
+    if(a < 0) h += `<div class="${cl} neg" style="left:${l}%;width:${Math.max(Math.min(z,r)-l,0)}%"></div>`;
+    if(b > 0) h += `<div class="${cl}" style="left:${Math.max(l,z)}%;width:${Math.max(r-Math.max(l,z),0)}%"></div>`;
+    return h;
+  };
+  el('Bar').innerHTML = band('pi', s.pLo, s.pHi) + band('ci', s.lo, s.hi)
+    + `<div class="zero" style="left:${z}%"></div>`
+    + `<div class="pt" style="left:${at(s.annual)}%"></div>`;
+  el('Lo').textContent = pct(dMin, 0);
+  el('Hi').textContent = pct(dMax, 0);
+  el('Sub').textContent =
+      `コスト込み通算 ${yen(s.total)} · 1営業日あたり ${yen(s.perDay)}`
+    + ` · 1取引あたり ${yen(s.mean)} · 年${s.yearBiz}営業日換算`
+    + `${s.yearExact ? '' : '（概算）'}`
+    + `（年${Math.round(s.tradesPerYear)}取引の見込み）`;
+}
+
+// 月利の推移（全期間）。旧ロジック期と現行ロジック期の境界が分かるように印を入れる
+function renderYieldMonths(allRows, curStats){
+  const tb = document.getElementById('yMonthsRows'); tb.innerHTML = '';
+  const capEl = document.getElementById('yRegimeCap');
+  if(!allRows.length){ capEl.textContent = ''; return; }
+  const by = {};
+  allRows.forEach(r=>{ const m = r.date.slice(0,7);
+    by[m] = by[m] || {n:0, cost:0, nOld:0, nCur:0};
+    by[m].n++; by[m].cost += r.pnl - costOf(r);
+    if(r.date >= CURRENT_START) by[m].nCur++; else by[m].nOld++; });
+  const keys = monthKeys(by);
+  const lastOld = keys.filter(m=>by[m] && by[m].nOld).pop();   // 旧ロジックを含む最後の月
+  const row = (cells, c) => {
+    const tr = document.createElement('tr');
+    if(c) tr.className = c;
+    tr.innerHTML = cells;
+    tb.appendChild(tr);
+  };
+  keys.forEach(m=>{
+    const a = by[m];
+    if(!a){
+      row(`<td>${ymCell(m)}</td><td>0</td><td class="reason">—</td><td class="reason">—</td>`);
+    } else {
+      const tag = a.nOld && a.nCur ? '旧＋現行 混在' : (a.nOld ? '旧ロジック' : '現行ロジック');
+      row(`<td>${ymCell(m)}<div class="reason">${tag}</div></td><td>${a.n}</td>
+        <td class="${cls(a.cost)}">${yen(a.cost)}</td>
+        <td class="${cls(a.cost)}">${yenPct(a.cost)}</td>`, a.nOld ? 'oldrow' : '');
+    }
+    if(m === lastOld){   // ここから下は現行ロジックだけ
+      row(`<td colspan="4">↓ ここから下は現行ロジックのみ（${CURRENT_START}〜 ·`
+        + ` おおむね1,100〜1,500円 × 100株固定）。↑ 上の行は旧ロジック期（低位株）を含む`
+        + `（〜${OLD_END}）</td>`, 'divrow');
+    }
+  });
+  // 期間の小計。%は「月利」ではなく期間の累計なので、セルに「期間計」と明記して取り違えを防ぐ
+  const stat = rs => {
+    const t = rs.reduce((s,r)=>s + (r.pnl - costOf(r)), 0);
+    const notional = rs.reduce((s,r)=> s + (+r.entry)*(+r.qty), 0);
+    const shares   = rs.reduce((s,r)=> s + (+r.qty), 0);
+    return {n: rs.length, t, avg: shares ? notional/shares : 0};
+  };
+  const old = stat(allRows.filter(r=>r.date <  CURRENT_START));
+  const cur = stat(allRows.filter(r=>r.date >= CURRENT_START));
+  const all = stat(allRows);
+  const sub = (name, note, s, c) =>
+    row(`<td>${name}<div class="reason">${note}</div></td><td>${s.n}</td>
+      <td class="${cls(s.t)}">${yen(s.t)}</td>
+      <td class="${cls(s.t)}">${yenPct(s.t)}<div class="reason">期間計</div></td>`, c);
+  sub('旧ロジック期', `〜${OLD_END}`, old, 'subrow oldrow');
+  sub('現行ロジック期', `${CURRENT_START}〜`, cur, 'subrow currow');
+  sub('通算（全期間）', `${keys[0]}〜`, all, 'totrow');
+
+  // 平均株価は**株数加重**で出す。コストは tick×0.5×qty で株数に比例するため、
+  // 単純平均（旧期で147円）を使うとコストの重さを約36%過小に見せてしまう
+  const oldCost = allRows.filter(r=>r.date < CURRENT_START)
+    .reduce((s,r)=>s + costOf(r), 0);
+  capEl.innerHTML =
+      `${CURRENT_START} に銘柄の構成が変わった`
+    + `（旧: 低位株・<b>株数加重平均 ${Math.round(old.avg).toLocaleString()}円</b>`
+    + ` → 現行: おおむね1,100〜1,500円 × 100株固定・`
+    + `株数加重平均 ${Math.round(cur.avg).toLocaleString()}円）。`
+    + `<b>旧ロジック期の${old.n}取引だけでコストを`
+    + `${Math.round(oldCost).toLocaleString()}円使っており</b>、6月・7月の大きなマイナスはその影響。`
+    + '<b>現行ロジックの成績は「現行ロジック期」の行を見ること。</b>'
+    + (curStats ? `（株数加重平均は Σ(建値×株数) ÷ Σ株数。`
+        + `旧期の建値の単純平均は ${Math.round(oldSimpleAvg(allRows)).toLocaleString()}円だが、`
+        + `コストは株数に比例するため加重平均でないとコストの重さを過小評価する）` : '');
+}
+// 旧ロジック期の建値の単純平均（加重平均との違いを画面で示すためだけに使う）
+function oldSimpleAvg(allRows){
+  const g = allRows.filter(r=>r.date < CURRENT_START);
+  return g.length ? g.reduce((s,r)=>s + (+r.entry), 0) / g.length : 0;
 }
 
 function base(){
